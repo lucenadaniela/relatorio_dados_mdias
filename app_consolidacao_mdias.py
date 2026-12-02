@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 from io import BytesIO
-from datetime import datetime
+from datetime import datetime, time, timedelta
 
 
 # ============================================================
@@ -304,6 +304,40 @@ def converter_numero(valor):
         texto = texto.replace(".", "").replace(",", ".")
 
     return pd.to_numeric(texto, errors="coerce")
+
+
+def formatar_hora(valor):
+    """Converte hora textual, hora nativa ou fração de dia do Excel."""
+    if pd.isna(valor):
+        return None
+    if isinstance(valor, datetime):
+        return valor.time().replace(microsecond=0)
+    if isinstance(valor, time):
+        return valor.replace(microsecond=0)
+    if isinstance(valor, timedelta):
+        segundos = round(valor.total_seconds()) % 86400
+        return time(segundos // 3600, (segundos % 3600) // 60, segundos % 60)
+
+    texto = str(valor).strip()
+    if not texto:
+        return None
+
+    numero = pd.to_numeric(texto.replace(",", "."), errors="coerce")
+    if pd.notna(numero):
+        if not (0 <= numero <= 1 or 20000 <= numero <= 80000):
+            raise ValueError(f"Horário numérico inválido: {valor!r}")
+        segundos = round((float(numero) % 1) * 86400) % 86400
+        return time(segundos // 3600, (segundos % 3600) // 60, segundos % 60)
+
+    for formato in ("%H:%M:%S.%f", "%H:%M:%S", "%H:%M"):
+        try:
+            return datetime.strptime(texto, formato).time().replace(microsecond=0)
+        except ValueError:
+            pass
+    try:
+        return datetime.fromisoformat(texto).time().replace(microsecond=0)
+    except ValueError:
+        raise ValueError(f"Horário inválido: {valor!r}. Use HH:MM:SS.")
 
 
 def formatar_data(valor):
@@ -733,6 +767,11 @@ def consolidar_bases(base_principal, relatorio_gm, relatorio_gw):
         if coluna_data in base_final.columns:
             base_final[coluna_data] = base_final[coluna_data].apply(formatar_data)
 
+    # Padroniza também números como 0.6395833333333333 para 15:21:00.
+    for coluna_hora in base_final.columns:
+        if normalizar_texto(coluna_hora).startswith("hora "):
+            base_final[coluna_hora] = base_final[coluna_hora].apply(formatar_hora)
+
     # ========================================================
     # KM TOTAL
     # ========================================================
@@ -821,6 +860,23 @@ def gerar_excel_download(df):
                     for item in celula:
                         if item.value:
                             item.number_format = "DD/MM/YYYY"
+
+        # Grava horas reais do Excel, com formato explícito (inclusive 00:00:00).
+        for cabecalho in ws[1]:
+            if normalizar_texto(cabecalho.value).startswith("hora "):
+                for linha in ws.iter_rows(
+                    min_row=2, max_row=ws.max_row,
+                    min_col=cabecalho.column, max_col=cabecalho.column
+                ):
+                    celula = linha[0]
+                    horario = formatar_hora(celula.value)
+                    if horario is None:
+                        celula.value = None
+                    else:
+                        celula.value = (
+                            horario.hour * 3600 + horario.minute * 60 + horario.second
+                        ) / 86400
+                    celula.number_format = "hh:mm:ss"
 
         for coluna in ws.columns:
             maior = 0
@@ -1010,7 +1066,7 @@ with r2:
     )
 
 with r3:
-    st.metric("Versão", "4.0")
+    st.metric("Versão", "5.0")
 
 st.caption(
     f"Sistema interno • Consolidação operacional M. Dias • {datetime.now().strftime('%d/%m/%Y')}"
