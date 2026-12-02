@@ -539,7 +539,7 @@ def consolidar_bases(base_principal, relatorio_gm, relatorio_gw):
         encontrar_coluna(gw, ["Data Entrega"]),
     ]
 
-    extras_gw = ['Hora Chegada', 'Hora Entrega', 'Hora Emissão CT-e']
+    extras_gw = ['Hora Chegada', 'Hora Entrega', 'Hora Emissão CT-e', 'Tipo Conhecimento']
     mapa_extras_gw = {
         nome: next((c for c in gw.columns if normalizar_texto(c) == normalizar_texto(nome)), None)
         for nome in extras_gw
@@ -775,7 +775,9 @@ def consolidar_bases(base_principal, relatorio_gm, relatorio_gw):
 
     # Os cabeçalhos da extração GW continuam sendo usados na leitura.
     # Renomeia somente a tabela final exibida e exportada pelo sistema.
-    return base_final[ordem_final + extras_gw + extras_gm].rename(columns={
+    # Preserva as 33 colunas anteriores e acrescenta o novo campo ao final.
+    ordem_gw_horas = [nome for nome in extras_gw if nome != "Tipo Conhecimento"]
+    return base_final[ordem_final + ordem_gw_horas + extras_gm + ["Tipo Conhecimento"]].rename(columns={
         "Hora Chegada": "Hora inicio rota",
         "Hora Entrega": "Hora fim rota",
     })
@@ -1008,7 +1010,7 @@ with r2:
     )
 
 with r3:
-    st.metric("Versão", "1.0")
+    st.metric("Versão", "4.0")
 
 st.caption(
     f"Sistema interno • Consolidação operacional M. Dias • {datetime.now().strftime('%d/%m/%Y')}"
